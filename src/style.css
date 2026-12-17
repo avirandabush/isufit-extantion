@@ -61,6 +61,29 @@ h2 {
   margin-bottom: 0;
 }
 
+.popup-help {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid #d5e0f3;
+  border-radius: 10px;
+  background: #edf3fd;
+}
+
+.popup-help p {
+  margin: 0;
+  color: #354765;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.popup-help[hidden] {
+  display: none;
+}
+
 .upload-card,
 .results {
   padding: 20px;
@@ -129,13 +152,32 @@ h2 {
   gap: 16px;
 }
 
+.results-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .results-summary {
   margin-bottom: 0;
   font-size: 14px;
 }
 
+.match-status {
+  margin: 14px 0;
+  padding: 10px 12px;
+  border-right: 3px solid #4d78bd;
+  background: #edf3fd;
+  color: #354765;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .print-button {
+  display: inline-flex;
   min-height: 38px;
+  align-items: center;
+  justify-content: center;
   padding: 0 16px;
   border: 0;
   border-radius: 7px;
@@ -144,6 +186,21 @@ h2 {
   cursor: pointer;
   font: inherit;
   font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.print-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.overwrite-button {
+  background: #9c4a2d;
+}
+
+.overwrite-button:hover {
+  background: #7d3821;
 }
 
 .review-note {
@@ -179,6 +236,11 @@ th {
 
 tbody tr:nth-child(even) {
   background: #f7f9fc;
+}
+
+td.site-match {
+  color: #53617a;
+  font-size: 12px;
 }
 
 td.calculated::after {

@@ -16,6 +16,22 @@
         </p>
       </header>
 
+      <aside id="popup-help" class="popup-help no-print">
+        <p>
+          בפיירפוקס חלונית התוסף עלולה להיסגר כשפותחים את בוחר הקבצים. פתחו
+          תחילה את כלי המיפוי בלשונית מלאה.
+        </p>
+        <a
+          id="open-full-page"
+          class="print-button"
+          href="?standalone=1"
+          target="_blank"
+          rel="noopener"
+        >
+          פתיחה בלשונית מלאה
+        </a>
+      </aside>
+
       <section class="upload-card no-print" aria-labelledby="upload-title">
         <h2 id="upload-title">בחירת דוח</h2>
         <label class="file-picker" for="pdf-file">
@@ -35,10 +51,22 @@
             <h2 id="results-title">נתונים שחולצו</h2>
             <p id="results-summary" class="results-summary"></p>
           </div>
-          <button id="print-button" class="print-button no-print" type="button">
-            הדפסה
-          </button>
+          <div class="results-actions">
+            <button id="match-button" class="print-button no-print" type="button" hidden>
+              בדיקת התאמה באיסופית
+            </button>
+            <button id="fill-empty-button" class="print-button no-print" type="button" hidden>
+              מילוי שדות ריקים
+            </button>
+            <button id="fill-all-button" class="print-button overwrite-button no-print" type="button" hidden>
+              מילוי הכל (דריסת ערכים)
+            </button>
+            <button id="print-button" class="print-button no-print" type="button">
+              הדפסה
+            </button>
+          </div>
         </div>
+        <p id="match-status" class="match-status no-print" role="status" aria-live="polite" hidden></p>
         <p class="review-note no-print">
           חשוב לבדוק את הנתונים מול הדוח המקורי לפני שימוש בהם. סך השעות נלקח
           מהדוח כשזוהה; אם לא זוהה, הוא מחושב מזוגות הכניסה והיציאה.

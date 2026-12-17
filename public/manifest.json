@@ -7,6 +7,22 @@
     "default_title": "מיפוי שעות נוכחות",
     "default_popup": "index.html"
   },
+  "host_permissions": [
+    "https://extisufit.ngsoft.com/isufit/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://extisufit.ngsoft.com/isufit/*"
+      ],
+      "js": [
+        "isufit-content.js"
+      ],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_idle"
+    }
+  ],
   "browser_specific_settings": {
     "gecko": {
       "id": "isufit-hours-importer@example.org",

@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "מיפוי שעות נוכחות",
+  "version": "0.1.0",
+  "description": "חילוץ מקומי של שעות מדוח PDF לצורך בדיקה והדפסה.",
+  "action": {
+    "default_title": "מיפוי שעות נוכחות",
+    "default_popup": "index.html"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "isufit-hours-importer@example.org",
+      "strict_min_version": "128.0"
+    }
+  }
+}

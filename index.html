@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>מיפוי שעות נוכחות</title>
+  </head>
+  <body>
+    <main id="app">
+      <header class="no-print">
+        <p class="eyebrow">שלב 1 · PDF למבנה מסודר</p>
+        <h1>מיפוי שעות נוכחות</h1>
+        <p class="intro">
+          בחרו דוח PDF כדי לחלץ תאריכים, שעות כניסה ויציאה וסך השעות. הקובץ
+          מעובד מקומית בדפדפן.
+        </p>
+      </header>
+
+      <section class="upload-card no-print" aria-labelledby="upload-title">
+        <h2 id="upload-title">בחירת דוח</h2>
+        <label class="file-picker" for="pdf-file">
+          <span>בחירת קובץ PDF</span>
+          <input id="pdf-file" type="file" accept="application/pdf,.pdf" />
+        </label>
+        <p id="file-name" class="file-name">עדיין לא נבחר קובץ</p>
+        <p id="status" class="status" role="status" aria-live="polite">
+          הקובץ לא נשלח לשום שרת.
+        </p>
+        <p id="error" class="error" role="alert" hidden></p>
+      </section>
+
+      <section id="results" class="results" aria-labelledby="results-title" hidden>
+        <div class="results-heading">
+          <div>
+            <h2 id="results-title">נתונים שחולצו</h2>
+            <p id="results-summary" class="results-summary"></p>
+          </div>
+          <button id="print-button" class="print-button no-print" type="button">
+            הדפסה
+          </button>
+        </div>
+        <p class="review-note no-print">
+          חשוב לבדוק את הנתונים מול הדוח המקורי לפני שימוש בהם. סך השעות נלקח
+          מהדוח כשזוהה; אם לא זוהה, הוא מחושב מזוגות הכניסה והיציאה.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead id="table-head"></thead>
+            <tbody id="table-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

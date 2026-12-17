@@ -59,11 +59,12 @@ export interface IsufitDayFillResult extends IsufitDayMatch {
 export interface IsufitFillResponse {
   action: "fill";
   ok: boolean;
-  reason?: "grid-not-found" | "month-mismatch";
+  reason?: "grid-not-found" | "month-mismatch" | "save-frame-not-found" | "save-timeout" | "save-error";
   totalRows: number;
   sourceMonths: string[];
   gridMonths: string[];
   monthMatch: boolean;
+  pendingFields: number;
   days: IsufitDayFillResult[];
 }
 

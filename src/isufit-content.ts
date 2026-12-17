@@ -43,6 +43,8 @@ interface AttendanceGrid {
   months: string[];
 }
 
+const SAVE_FRAME_TIMEOUT_MS = 15_000;
+
 const extensionApis = window as Window & ContentScriptGlobals;
 const runtime = extensionApis.browser?.runtime ?? extensionApis.chrome?.runtime;
 
@@ -52,13 +54,31 @@ if (!runtime) {
   runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!isExtensionRequest(message)) return false;
 
-    const response =
-      message.type === "isufit:preview"
-        ? inspectAttendanceGrid(message)
-        : fillAttendanceGrid(message);
-    if (!response.ok && response.reason === "grid-not-found") return false;
-    sendResponse(response);
-    return false;
+    const grid = findAttendanceGrid();
+    if (!grid) return false;
+
+    if (message.type === "isufit:preview") {
+      sendResponse(inspectAttendanceGrid(message, grid));
+      return false;
+    }
+
+    void fillAttendanceGrid(message, grid)
+      .then(sendResponse)
+      .catch((cause: unknown) => {
+        console.error("Isufit fill failed unexpectedly", cause);
+        sendResponse({
+          action: "fill",
+          ok: false,
+          reason: "save-error",
+          totalRows: grid.totalRows,
+          sourceMonths: getMonths(message.days.map((day) => day.date)),
+          gridMonths: grid.months,
+          monthMatch: false,
+          pendingFields: 0,
+          days: [],
+        });
+      });
+    return true;
   });
 }
 
@@ -77,22 +97,11 @@ function isExtensionRequest(message: unknown): message is IsufitRequest {
   );
 }
 
-function inspectAttendanceGrid(request: IsufitPreviewRequest): IsufitGridPreview {
+function inspectAttendanceGrid(
+  request: IsufitPreviewRequest,
+  grid: AttendanceGrid,
+): IsufitGridPreview {
   const sourceMonths = getMonths(request.days.map((day) => day.date));
-  const grid = findAttendanceGrid();
-  if (!grid) {
-    return {
-      action: "preview",
-      ok: false,
-      reason: "grid-not-found",
-      totalRows: 0,
-      sourceMonths,
-      gridMonths: [],
-      monthMatch: false,
-      days: [],
-    };
-  }
-
   const monthMatch = areMonthsEqual(sourceMonths, grid.months);
   return {
     action: "preview",
@@ -119,22 +128,11 @@ function inspectAttendanceGrid(request: IsufitPreviewRequest): IsufitGridPreview
   };
 }
 
-function fillAttendanceGrid(request: IsufitFillRequest): IsufitFillResponse {
+async function fillAttendanceGrid(
+  request: IsufitFillRequest,
+  grid: AttendanceGrid,
+): Promise<IsufitFillResponse> {
   const sourceMonths = getMonths(request.days.map((day) => day.date));
-  const grid = findAttendanceGrid();
-  if (!grid) {
-    return {
-      action: "fill",
-      ok: false,
-      reason: "grid-not-found",
-      totalRows: 0,
-      sourceMonths,
-      gridMonths: [],
-      monthMatch: false,
-      days: [],
-    };
-  }
-
   if (!areMonthsEqual(sourceMonths, grid.months)) {
     return {
       action: "fill",
@@ -144,14 +142,31 @@ function fillAttendanceGrid(request: IsufitFillRequest): IsufitFillResponse {
       sourceMonths,
       gridMonths: grid.months,
       monthMatch: false,
+      pendingFields: 0,
       days: [],
     };
   }
 
-  const days = request.days.map((sourceDay) => {
+  const saveFrame = document.querySelector<HTMLIFrameElement>('iframe[name="opFrame"]');
+  if (!saveFrame) {
+    return {
+      action: "fill",
+      ok: false,
+      reason: "save-frame-not-found",
+      totalRows: grid.totalRows,
+      sourceMonths,
+      gridMonths: grid.months,
+      monthMatch: true,
+      pendingFields: 0,
+      days: [],
+    };
+  }
+
+  const days: IsufitFillResponse["days"] = [];
+  for (const sourceDay of request.days) {
     const row = grid.rowsByDate.get(sourceDay.date);
     if (!row) {
-      return {
+      days.push({
         date: sourceDay.date,
         rowFound: false,
         availablePairs: 0,
@@ -161,21 +176,28 @@ function fillAttendanceGrid(request: IsufitFillRequest): IsufitFillResponse {
         skippedExistingFields: 0,
         unchangedFields: 0,
         unavailableFields: sourceDay.timePairs.length * 2,
-      };
+      });
+      continue;
     }
 
     const pairs = getEditablePairs(row, grid.pairColumns);
-    let filledFields = 0;
-    let overwrittenFields = 0;
-    let skippedExistingFields = 0;
-    let unchangedFields = 0;
-    let unavailableFields = 0;
+    const dayResult = {
+      date: sourceDay.date,
+      rowFound: true,
+      availablePairs: pairs.filter((pair) => pair.entry !== null && pair.exit !== null).length,
+      filledPairs: 0,
+      filledFields: 0,
+      overwrittenFields: 0,
+      skippedExistingFields: 0,
+      unchangedFields: 0,
+      unavailableFields: 0,
+    };
 
     for (let index = 0; index < sourceDay.timePairs.length; index += 1) {
       const sourcePair = sourceDay.timePairs[index];
       const targetPair = pairs[index];
       if (!targetPair) {
-        unavailableFields += 2;
+        dayResult.unavailableFields += 2;
         continue;
       }
 
@@ -184,46 +206,51 @@ function fillAttendanceGrid(request: IsufitFillRequest): IsufitFillResponse {
         [targetPair.exit, sourcePair.exit],
       ] as const) {
         if (!field) {
-          unavailableFields += 1;
+          dayResult.unavailableFields += 1;
           continue;
         }
 
         const currentValue = field.value.trim();
         if (request.mode === "empty" && currentValue !== "") {
-          skippedExistingFields += 1;
+          dayResult.skippedExistingFields += 1;
           continue;
         }
         if (currentValue === value) {
-          unchangedFields += 1;
+          dayResult.unchangedFields += 1;
           continue;
         }
 
-        if (currentValue === "") {
-          filledFields += 1;
-        } else {
-          overwrittenFields += 1;
+        try {
+          await setFieldValue(field, value, saveFrame);
+        } catch (cause) {
+          console.error("Isufit did not complete a field save", cause);
+          days.push(dayResult);
+          return {
+            action: "fill",
+            ok: false,
+            reason: "save-timeout",
+            totalRows: grid.totalRows,
+            sourceMonths,
+            gridMonths: grid.months,
+            monthMatch: true,
+            pendingFields: 1,
+            days,
+          };
         }
-        setFieldValue(field, value);
+
+        if (currentValue === "") dayResult.filledFields += 1;
+        else dayResult.overwrittenFields += 1;
       }
     }
 
-    return {
-      date: sourceDay.date,
-      rowFound: true,
-      availablePairs: pairs.filter((pair) => pair.entry !== null && pair.exit !== null).length,
-      filledPairs: pairs.filter(
-        (pair) =>
-          pair.entry !== null &&
-          pair.exit !== null &&
-          (pair.entry.value.trim() !== "" || pair.exit.value.trim() !== ""),
-      ).length,
-      filledFields,
-      overwrittenFields,
-      skippedExistingFields,
-      unchangedFields,
-      unavailableFields,
-    };
-  });
+    dayResult.filledPairs = pairs.filter(
+      (pair) =>
+        pair.entry !== null &&
+        pair.exit !== null &&
+        (pair.entry.value.trim() !== "" || pair.exit.value.trim() !== ""),
+    ).length;
+    days.push(dayResult);
+  }
 
   return {
     action: "fill",
@@ -232,6 +259,7 @@ function fillAttendanceGrid(request: IsufitFillRequest): IsufitFillResponse {
     sourceMonths,
     gridMonths: grid.months,
     monthMatch: true,
+    pendingFields: 0,
     days,
   };
 }
@@ -318,10 +346,35 @@ function findEditableField(cell: HTMLTableCellElement): EditableField | null {
   );
 }
 
-function setFieldValue(field: EditableField, value: string): void {
+async function setFieldValue(
+  field: EditableField,
+  value: string,
+  saveFrame: HTMLIFrameElement,
+): Promise<void> {
+  if (!saveFrame.isConnected) throw new Error("The Isufit save frame was removed.");
+  if (saveFrame.contentDocument?.readyState === "loading") {
+    await waitForSaveFrameLoad(saveFrame);
+  }
+
+  const saveCompleted = waitForSaveFrameLoad(saveFrame);
   field.value = value;
   field.dispatchEvent(new Event("input", { bubbles: true }));
   field.dispatchEvent(new Event("change", { bubbles: true }));
+  await saveCompleted;
+}
+
+function waitForSaveFrameLoad(saveFrame: HTMLIFrameElement): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onLoad = (): void => {
+      window.clearTimeout(timeoutId);
+      resolve();
+    };
+    const timeoutId = window.setTimeout(() => {
+      saveFrame.removeEventListener("load", onLoad);
+      reject(new Error("Timed out waiting for Isufit's automatic save response."));
+    }, SAVE_FRAME_TIMEOUT_MS);
+    saveFrame.addEventListener("load", onLoad, { once: true });
+  });
 }
 
 function parseIsraeliDate(value: string): string | null {

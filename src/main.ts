@@ -359,7 +359,7 @@ async function fillIsufit(mode: "empty" | "all"): Promise<void> {
     if (
       mode === "all" &&
       !window.confirm(
-        "חודש הדוח תואם לחודש הפתוח באיסופית. מילוי הכל יחליף ערכי כניסה/יציאה קיימים בתאריכים התואמים לדוח. זוגות שאינם בדוח ועמודות הסיכום לא ישתנו. לא תתבצע שמירה. להמשיך?",
+        "חודש הדוח תואם לחודש הפתוח באיסופית. מילוי הכל יחליף ערכי כניסה/יציאה קיימים בתאריכים התואמים לדוח, ויפעיל את השמירה האוטומטית של איסופית לכל שדה בנפרד. זוגות שאינם בדוח ועמודות הסיכום לא ישתנו. להמשיך?",
       )
     ) {
       return;
@@ -380,6 +380,28 @@ async function fillIsufit(mode: "empty" | "all"): Promise<void> {
       fillAllButton.hidden = true;
       matchButton.hidden = false;
       showError(describeMonthMismatch(response));
+      return;
+    }
+    if (response?.action === "fill" && !response.ok) {
+      const acknowledgedFields = response.days.reduce(
+        (total, day) => total + day.filledFields + day.overwrittenFields,
+        0,
+      );
+      sitePreview = null;
+      fillEmptyButton.hidden = true;
+      fillAllButton.hidden = true;
+      matchButton.hidden = false;
+      if (response.reason === "save-frame-not-found") {
+        showError("לא נמצא מנגנון השמירה של איסופית. לא נשלחו שינויים.");
+      } else if (response.reason === "save-timeout") {
+        showError(
+          `איסופית הגיבה לשמירה של ${acknowledgedFields} שדות, אך לא התקבלה תגובה לשדה נוסף. עצרתי את המילוי; בדקו את הטבלה לפני ניסיון נוסף.`,
+        );
+      } else {
+        showError(
+          `המילוי נעצר עקב שגיאה. התקבלו תגובות שמירה עבור ${acknowledgedFields} שדות. בדקו את הטבלה לפני ניסיון נוסף.`,
+        );
+      }
       return;
     }
     if (!response?.ok || response.action !== "fill") {
@@ -408,7 +430,7 @@ async function fillIsufit(mode: "empty" | "all"): Promise<void> {
     renderResults(parsedDays);
     matchStatus.textContent = describeFill(response);
     matchStatus.hidden = false;
-    status.textContent = "המילוי הסתיים בטופס. הנתונים עדיין לא נשמרו באיסופית.";
+    status.textContent = "העדכונים נשלחו בזה אחר זה דרך מנגנון השמירה של איסופית.";
   } catch (cause) {
     console.error("Isufit field fill failed", cause);
     sitePreview = null;
@@ -453,7 +475,8 @@ function describeFill(response: IsufitFillResponse): string {
     totals.missingRows ? `${totals.missingRows} תאריכים לא נמצאו` : "",
   ].filter(Boolean);
 
-  return `מולאו ${totals.filled} שדות כניסה/יציאה${notes.length ? ` · ${notes.join(" · ")}` : ""}. לא בוצעה שמירה באיסופית.`;
+  const acknowledgedFields = totals.filled + totals.overwritten;
+  return `איסופית הגיבה לשמירה של ${acknowledgedFields} שדות כניסה/יציאה${notes.length ? ` · ${notes.join(" · ")}` : ""}. בדקו את הערכים בטבלה.`;
 }
 
 function describeMatch(day: AttendanceDay, preview: IsufitGridPreview | null): string {

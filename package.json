@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build --mode chrome && vite build --mode firefox",
     "dev": "vite",
     "typecheck": "tsc --noEmit"
   },

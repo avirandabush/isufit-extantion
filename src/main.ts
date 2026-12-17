@@ -14,16 +14,30 @@ interface ExtensionTab {
 
 interface ExtensionTabsApi {
   create(options: { url: string }): Promise<unknown>;
-  query(options: { url: string }): Promise<ExtensionTab[]>;
+  query(options: {
+    url?: string;
+    active?: boolean;
+    lastFocusedWindow?: boolean;
+  }): Promise<ExtensionTab[]>;
   sendMessage(
     tabId: number,
     message: IsufitRequest,
   ): Promise<IsufitResponse | undefined>;
 }
 
+interface ExtensionSidePanelApi {
+  open(options: { tabId: number }): Promise<void>;
+}
+
 interface ExtensionApiGlobals {
-  browser?: { tabs: ExtensionTabsApi };
-  chrome?: { tabs: ExtensionTabsApi };
+  browser?: {
+    tabs: ExtensionTabsApi;
+    sidebarAction?: { open(): Promise<void> };
+  };
+  chrome?: {
+    tabs: ExtensionTabsApi;
+    sidePanel?: ExtensionSidePanelApi;
+  };
 }
 
 const fileInput = requiredElement<HTMLInputElement>("#pdf-file");
@@ -40,27 +54,39 @@ const fillEmptyButton = requiredElement<HTMLButtonElement>("#fill-empty-button")
 const fillAllButton = requiredElement<HTMLButtonElement>("#fill-all-button");
 const matchStatus = requiredElement<HTMLParagraphElement>("#match-status");
 const popupHelp = requiredElement<HTMLElement>("#popup-help");
-const openFullPageLink = requiredElement<HTMLAnchorElement>("#open-full-page");
+const openSidePanelLink = requiredElement<HTMLAnchorElement>("#open-side-panel");
 
 const isStandalone = new URLSearchParams(window.location.search).get("standalone") === "1";
 let parsedDays: AttendanceDay[] = [];
 let sitePreview: IsufitGridPreview | null = null;
 popupHelp.hidden = isStandalone;
 
-openFullPageLink.addEventListener("click", async (event) => {
+openSidePanelLink.addEventListener("click", async (event) => {
   const extensionApis = window as Window & ExtensionApiGlobals;
   const tabsApi = extensionApis.browser?.tabs ?? extensionApis.chrome?.tabs;
-  if (!tabsApi) return;
+  const firefoxSidebar = extensionApis.browser?.sidebarAction;
+  const chromeSidePanel = extensionApis.chrome?.sidePanel;
+  if (!firefoxSidebar && !chromeSidePanel) return;
 
   event.preventDefault();
-  const fullPageUrl = new URL(window.location.href);
-  fullPageUrl.searchParams.set("standalone", "1");
 
   try {
-    await tabsApi.create({ url: fullPageUrl.toString() });
+    if (firefoxSidebar) {
+      await firefoxSidebar.open();
+    } else {
+      const activeTabs = await tabsApi?.query({
+        active: true,
+        lastFocusedWindow: true,
+      });
+      const tabId = activeTabs?.[0]?.id;
+      if (tabId === undefined) {
+        throw new Error("Could not identify the active tab for the side panel.");
+      }
+      await chromeSidePanel?.open({ tabId });
+    }
   } catch (cause) {
-    console.error("Could not open the importer tab", cause);
-    showError("לא ניתן לפתוח לשונית חדשה. נסו לפתוח את הקישור בלשונית חדשה דרך תפריט הלחיצה.");
+    console.error("Could not open the importer side panel", cause);
+    showError("לא ניתן לפתוח את סרגל הצד. טענו מחדש את התוסף ונסו שוב.");
   }
 });
 
@@ -211,12 +237,25 @@ async function checkIsufitMatch(): Promise<void> {
     }
 
     sitePreview = response;
-    const hasFillableMatches = response.days.some(
-      (day) => day.rowFound && day.availablePairs > 0,
+    renderResults(parsedDays);
+    if (!response.monthMatch) {
+      fillEmptyButton.hidden = true;
+      fillAllButton.hidden = true;
+      showError(describeMonthMismatch(response));
+      return;
+    }
+
+    const hasFillableMatches = parsedDays.some(
+      (sourceDay) =>
+        sourceDay.timePairs.length > 0 &&
+        response.days.some(
+          (day) =>
+            day.date === sourceDay.date && day.rowFound && day.availablePairs > 0,
+        ),
     );
     fillEmptyButton.hidden = !hasFillableMatches;
     fillAllButton.hidden = !hasFillableMatches;
-    renderResults(parsedDays);
+    matchButton.hidden = hasFillableMatches;
     matchStatus.textContent = describePreview(response, parsedDays.length);
     matchStatus.hidden = false;
   } catch (cause) {
@@ -233,24 +272,22 @@ async function fillIsufit(mode: "empty" | "all"): Promise<void> {
     showError("בדקו התאמה מול איסופית לפני מילוי השדות.");
     return;
   }
-
-  if (
-    mode === "all" &&
-    !window.confirm(
-      "מילוי הכל יחליף ערכי כניסה/יציאה קיימים בתאריכים התואמים לדוח. זוגות שאינם בדוח ועמודות הסיכום לא ישתנו. לא תתבצע שמירה. להמשיך?",
-    )
-  ) {
+  if (!sitePreview.monthMatch) {
+    showError("חודש הדוח אינו תואם לחודש הפתוח באיסופית. בדקו את החודש ונסו שוב.");
     return;
   }
 
   fillEmptyButton.disabled = true;
   fillAllButton.disabled = true;
-  matchStatus.hidden = true;
+  fillEmptyButton.hidden = true;
+  fillAllButton.hidden = true;
 
   const extensionApis = window as Window & ExtensionApiGlobals;
   const tabsApi = extensionApis.browser?.tabs ?? extensionApis.chrome?.tabs;
   if (!tabsApi) {
     showError("מילוי שדות זמין מתוך תוסף Chrome או Firefox בלבד.");
+    fillEmptyButton.hidden = false;
+    fillAllButton.hidden = false;
     enableFillButtons();
     return;
   }
@@ -261,15 +298,74 @@ async function fillIsufit(mode: "empty" | "all"): Promise<void> {
     });
 
     if (tabs.length === 0) {
+      sitePreview = null;
+      matchButton.hidden = false;
       showError("לא נמצאה לשונית איסופית פתוחה בדפדפן. פתחו את מסך הנוכחות ונסו שוב.");
       return;
     }
     if (tabs.length > 1 || tabs[0].id === undefined) {
+      sitePreview = null;
+      matchButton.hidden = false;
       showError("נמצאו כמה לשוניות איסופית או שלא ניתן לזהות לשונית אחת. השאירו מסך אחד פתוח ונסו שוב.");
       return;
     }
 
-    const response = await tabsApi.sendMessage(tabs[0].id, {
+    const tabId = tabs[0].id;
+    const currentPreview = await tabsApi.sendMessage(tabId, {
+      type: "isufit:preview",
+      days: parsedDays.map((day) => ({
+        date: day.date,
+        pairCount: day.timePairs.length,
+      })),
+    });
+
+    if (!currentPreview?.ok || currentPreview.action !== "preview") {
+      sitePreview = null;
+      matchButton.hidden = false;
+      showError("לא זוהתה טבלת הנוכחות. פתחו את מסך דיווח הנוכחות ונסו שוב.");
+      return;
+    }
+
+    sitePreview = currentPreview;
+    renderResults(parsedDays);
+    if (!currentPreview.monthMatch) {
+      matchButton.hidden = false;
+      showError(describeMonthMismatch(currentPreview));
+      return;
+    }
+
+    const hasFillableMatches = parsedDays.some(
+      (sourceDay) =>
+        sourceDay.timePairs.length > 0 &&
+        currentPreview.days.some(
+          (day) =>
+            day.date === sourceDay.date && day.rowFound && day.availablePairs > 0,
+        ),
+    );
+    if (!hasFillableMatches) {
+      matchButton.hidden = false;
+      matchStatus.textContent = describePreview(currentPreview, parsedDays.length);
+      matchStatus.hidden = false;
+      showError("לא נמצאו תאריכים עם שדות שעות זמינים למילוי. בדקו את החודש והטבלה ונסו שוב.");
+      return;
+    }
+
+    matchButton.hidden = true;
+    fillEmptyButton.hidden = false;
+    fillAllButton.hidden = false;
+    matchStatus.textContent = describePreview(currentPreview, parsedDays.length);
+    matchStatus.hidden = false;
+
+    if (
+      mode === "all" &&
+      !window.confirm(
+        "חודש הדוח תואם לחודש הפתוח באיסופית. מילוי הכל יחליף ערכי כניסה/יציאה קיימים בתאריכים התואמים לדוח. זוגות שאינם בדוח ועמודות הסיכום לא ישתנו. לא תתבצע שמירה. להמשיך?",
+      )
+    ) {
+      return;
+    }
+
+    const response = await tabsApi.sendMessage(tabId, {
       type: "isufit:fill",
       mode,
       days: parsedDays.map((day) => ({
@@ -278,7 +374,19 @@ async function fillIsufit(mode: "empty" | "all"): Promise<void> {
       })),
     });
 
+    if (response?.action === "fill" && !response.ok && response.reason === "month-mismatch") {
+      sitePreview = null;
+      fillEmptyButton.hidden = true;
+      fillAllButton.hidden = true;
+      matchButton.hidden = false;
+      showError(describeMonthMismatch(response));
+      return;
+    }
     if (!response?.ok || response.action !== "fill") {
+      sitePreview = null;
+      fillEmptyButton.hidden = true;
+      fillAllButton.hidden = true;
+      matchButton.hidden = false;
       showError("לא נמצאה טבלת נוכחות למילוי. בדקו שהחודש המתאים פתוח ונסו שוב.");
       return;
     }
@@ -287,6 +395,9 @@ async function fillIsufit(mode: "empty" | "all"): Promise<void> {
       action: "preview",
       ok: true,
       totalRows: response.totalRows,
+      sourceMonths: response.sourceMonths,
+      gridMonths: response.gridMonths,
+      monthMatch: response.monthMatch,
       days: response.days.map(({ date, rowFound, availablePairs, filledPairs }) => ({
         date,
         rowFound,
@@ -300,6 +411,10 @@ async function fillIsufit(mode: "empty" | "all"): Promise<void> {
     status.textContent = "המילוי הסתיים בטופס. הנתונים עדיין לא נשמרו באיסופית.";
   } catch (cause) {
     console.error("Isufit field fill failed", cause);
+    sitePreview = null;
+    fillEmptyButton.hidden = true;
+    fillAllButton.hidden = true;
+    matchButton.hidden = false;
     showError("המילוי לא הושלם. טענו מחדש את מסך איסופית ובדקו שההרשאה לאתר פעילה.");
   } finally {
     enableFillButtons();
@@ -365,7 +480,19 @@ function describePreview(preview: IsufitGridPreview, sourceDayCount: number): st
     ? ` · נמצאו נתונים קיימים ב־${filledPairs} זוגות`
     : "";
 
-  return `נמצאו ${matchedCount} מתוך ${sourceDayCount} תאריכים במסך (${preview.totalRows} שורות). לא בוצעו שינויים${missingSummary}${filledSummary}.`;
+  return `החודש תואם (${formatMonths(preview.sourceMonths)}) · נמצאו ${matchedCount} מתוך ${sourceDayCount} תאריכים במסך (${preview.totalRows} שורות). לא בוצעו שינויים${missingSummary}${filledSummary}.`;
+}
+
+function describeMonthMismatch(
+  response: Pick<IsufitGridPreview, "sourceMonths" | "gridMonths">,
+): string {
+  return `חודש הדוח (${formatMonths(response.sourceMonths)}) אינו תואם לחודש באיסופית (${formatMonths(response.gridMonths)}). המילוי חסום. בחרו את החודש הנכון ולחצו שוב על בדיקת התאמה.`;
+}
+
+function formatMonths(months: string[]): string {
+  return months.length
+    ? months.map((month) => `${month.slice(5, 7)}/${month.slice(0, 4)}`).join(", ")
+    : "לא זוהה";
 }
 
 function addHeader(row: HTMLTableRowElement, text: string, className = ""): void {

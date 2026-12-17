@@ -40,6 +40,7 @@ interface AttendanceGrid {
   totalRows: number;
   pairColumns: TimePairColumns[];
   rowsByDate: Map<string, HTMLTableRowElement>;
+  months: string[];
 }
 
 const extensionApis = window as Window & ContentScriptGlobals;
@@ -55,7 +56,7 @@ if (!runtime) {
       message.type === "isufit:preview"
         ? inspectAttendanceGrid(message)
         : fillAttendanceGrid(message);
-    if (!response.ok) return false;
+    if (!response.ok && response.reason === "grid-not-found") return false;
     sendResponse(response);
     return false;
   });
@@ -77,6 +78,7 @@ function isExtensionRequest(message: unknown): message is IsufitRequest {
 }
 
 function inspectAttendanceGrid(request: IsufitPreviewRequest): IsufitGridPreview {
+  const sourceMonths = getMonths(request.days.map((day) => day.date));
   const grid = findAttendanceGrid();
   if (!grid) {
     return {
@@ -84,14 +86,21 @@ function inspectAttendanceGrid(request: IsufitPreviewRequest): IsufitGridPreview
       ok: false,
       reason: "grid-not-found",
       totalRows: 0,
+      sourceMonths,
+      gridMonths: [],
+      monthMatch: false,
       days: [],
     };
   }
 
+  const monthMatch = areMonthsEqual(sourceMonths, grid.months);
   return {
     action: "preview",
     ok: true,
     totalRows: grid.totalRows,
+    sourceMonths,
+    gridMonths: grid.months,
+    monthMatch,
     days: request.days.map((sourceDay) => {
       const row = grid.rowsByDate.get(sourceDay.date);
       const pairs = row ? getEditablePairs(row, grid.pairColumns) : [];
@@ -111,6 +120,7 @@ function inspectAttendanceGrid(request: IsufitPreviewRequest): IsufitGridPreview
 }
 
 function fillAttendanceGrid(request: IsufitFillRequest): IsufitFillResponse {
+  const sourceMonths = getMonths(request.days.map((day) => day.date));
   const grid = findAttendanceGrid();
   if (!grid) {
     return {
@@ -118,6 +128,22 @@ function fillAttendanceGrid(request: IsufitFillRequest): IsufitFillResponse {
       ok: false,
       reason: "grid-not-found",
       totalRows: 0,
+      sourceMonths,
+      gridMonths: [],
+      monthMatch: false,
+      days: [],
+    };
+  }
+
+  if (!areMonthsEqual(sourceMonths, grid.months)) {
+    return {
+      action: "fill",
+      ok: false,
+      reason: "month-mismatch",
+      totalRows: grid.totalRows,
+      sourceMonths,
+      gridMonths: grid.months,
+      monthMatch: false,
       days: [],
     };
   }
@@ -203,6 +229,9 @@ function fillAttendanceGrid(request: IsufitFillRequest): IsufitFillResponse {
     action: "fill",
     ok: true,
     totalRows: grid.totalRows,
+    sourceMonths,
+    gridMonths: grid.months,
+    monthMatch: true,
     days,
   };
 }
@@ -233,6 +262,7 @@ function findAttendanceGrid(): AttendanceGrid | null {
           totalRows: rowsByDate.size,
           pairColumns,
           rowsByDate,
+          months: getMonths(Array.from(rowsByDate.keys())),
         };
       }
     }
@@ -311,6 +341,20 @@ function parseIsraeliDate(value: string): string | null {
   }
 
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function getMonths(dates: string[]): string[] {
+  return Array.from(
+    new Set(dates.map((date) => date.slice(0, 7)).filter((month) => /^\d{4}-\d{2}$/.test(month))),
+  ).sort();
+}
+
+function areMonthsEqual(sourceMonths: string[], gridMonths: string[]): boolean {
+  return (
+    sourceMonths.length > 0 &&
+    sourceMonths.length === gridMonths.length &&
+    sourceMonths.every((month, index) => month === gridMonths[index])
+  );
 }
 
 function normalizeText(value: string): string {

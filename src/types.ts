@@ -42,6 +42,9 @@ export interface IsufitGridPreview {
   ok: boolean;
   reason?: "grid-not-found";
   totalRows: number;
+  sourceMonths: string[];
+  gridMonths: string[];
+  monthMatch: boolean;
   days: IsufitDayMatch[];
 }
 
@@ -56,8 +59,11 @@ export interface IsufitDayFillResult extends IsufitDayMatch {
 export interface IsufitFillResponse {
   action: "fill";
   ok: boolean;
-  reason?: "grid-not-found";
+  reason?: "grid-not-found" | "month-mismatch";
   totalRows: number;
+  sourceMonths: string[];
+  gridMonths: string[];
+  monthMatch: boolean;
   days: IsufitDayFillResult[];
 }
 

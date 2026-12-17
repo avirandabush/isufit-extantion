@@ -11,9 +11,9 @@
 }
 
 body {
-  min-width: 580px;
+  min-width: 320px;
   margin: 0;
-  padding: 24px;
+  padding: 16px;
 }
 
 main {
@@ -190,6 +190,10 @@ h2 {
   white-space: nowrap;
 }
 
+.print-button[hidden] {
+  display: none;
+}
+
 .print-button:disabled {
   cursor: wait;
   opacity: 0.65;
@@ -246,6 +250,21 @@ td.site-match {
 td.calculated::after {
   content: " *";
   color: #a36500;
+}
+
+@media (max-width: 600px) {
+  .popup-help {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .results-heading {
+    flex-direction: column;
+  }
+
+  .results-actions {
+    width: 100%;
+  }
 }
 
 @media print {
